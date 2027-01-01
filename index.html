@@ -34,6 +34,8 @@ small{color:var(--mute);display:block}
 form{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
 label{display:grid;grid-template-columns:minmax(0,1fr);gap:2px;font-weight:600;min-width:0}
 .two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.wealth{display:grid;grid-template-columns:6.5rem repeat(2,minmax(0,1fr));gap:8px;align-items:center;margin-bottom:12px}
+.wealth input{text-align:right;padding:8px}
 ul{list-style:none;margin:0;padding:0}
 li{padding:10px 0;border-bottom:1px solid var(--line)}
 li span:first-child{flex:1;min-width:0;overflow-wrap:anywhere}
@@ -78,10 +80,29 @@ td:first-child,th:first-child{text-align:left}
 </section>
 
 <section id="year" hidden>
+  <h2>Durchschnitt pro Monat</h2>
+  <div class="box">
+    <label>Aktueller Monat<select id="now"></select></label>
+    <small id="range"></small>
+    <div class="row">Einnahmen <b class="plus" id="avgIn"></b></div>
+    <div class="row">Ausgaben <b class="minus" id="avgOut"></b></div>
+    <div class="row">Investitionen <b class="minus" id="avgInv"></b></div>
+  </div>
   <h2>Monate</h2>
   <div class="box scroll"><table id="months"></table></div>
+  <h2>Einnahmen nach Kategorie</h2>
+  <div class="box"><table id="catsIn"></table></div>
   <h2>Ausgaben nach Kategorie</h2>
   <div class="box"><table id="cats"></table></div>
+
+  <h2>Gesamtvermögen</h2>
+  <div class="box">
+    <div class="wealth" id="wealth"><span></span><b>Start 2027</b><b>Ende 2027</b></div>
+    <div class="row">Summe Start <b id="wStart"></b></div>
+    <div class="row">Summe Ende <b id="wEnd"></b></div>
+    <div class="row">Differenz <b id="wDiff"></b></div>
+    <small>Schulden werden abgezogen.</small>
+  </div>
 </section>
 
 <h2>Datensicherung</h2>
@@ -94,27 +115,33 @@ td:first-child,th:first-child{text-align:left}
 </main>
 
 <script>
-const KEY='haushaltsbuch2027';
+const KEY='haushaltsbuch2027', WKEY=KEY+'-vermoegen', NKEY=KEY+'-monat';
 const M=['Januar','Februar','März','April','Mai','Juni','Juli','August','September','Oktober','November','Dezember'];
 const CATS=['Gehalt','Taschengeld','Zinseinnahmen','Dividenden','sonstige Einnahmen','Miete','sonstige Fixkosten','Tanken','Freizeit','Klamotten','Essen gehen','sonstige Ausgaben','Investieren','Urlaub'];
+const ACCOUNTS=['Comdirect','Sparda','TradeRep','PayPal','Immos','Schulden'];
 const DEFAULT={in:'Gehalt',out:'sonstige Ausgaben',inv:'Investieren'};
 const $=id=>document.getElementById(id);
 const eur=c=>(c/100).toLocaleString('de-DE',{style:'currency',currency:'EUR'});
 const valid=e=>e&&typeof e.id==='string'&&/^2027-\d\d-\d\d$/.test(e.date)&&+e.date.slice(5,7)>=1&&+e.date.slice(5,7)<=12&&typeof e.name==='string'&&typeof e.cat==='string'&&['in','out','inv'].includes(e.type)&&Number.isInteger(e.cents)&&e.cents>0;
+const validWealth=w=>w&&typeof w==='object'&&Object.values(w).every(v=>Array.isArray(v)&&v.length===2&&v.every(c=>c===null||Number.isInteger(c)));
 
-let data=[], locked=false;
+let data=[], wealth={}, locked=false;
 try{
-  const raw=localStorage.getItem(KEY);
+  const raw=localStorage.getItem(KEY), rawW=localStorage.getItem(WKEY);
   if(raw){const d=JSON.parse(raw);if(!Array.isArray(d)||!d.every(valid))throw 0;data=d;}
+  if(rawW){const w=JSON.parse(rawW);if(!validWealth(w))throw 0;wealth=w;}
 }catch(e){locked=true;$('status').textContent='Speicher nicht lesbar. Es wird nichts überschrieben. Bitte ein Backup laden.';}
 
-const today=new Date();
-let sel=today.getFullYear()===2027?today.getMonth():0;
+const today=new Date(), year=today.getFullYear();
+let sel=year===2027?today.getMonth():0;
+const autoMonth=year<2027?0:year>2027?11:today.getMonth();
 
 function store(){
   if(locked)return;
-  try{localStorage.setItem(KEY,JSON.stringify(data));}
-  catch(e){$('status').textContent='Achtung: Speichern fehlgeschlagen. Bitte Backup herunterladen!';}
+  try{
+    localStorage.setItem(KEY,JSON.stringify(data));
+    localStorage.setItem(WKEY,JSON.stringify(wealth));
+  }catch(e){$('status').textContent='Achtung: Speichern fehlgeschlagen. Bitte Backup herunterladen!';}
 }
 function sum(list){
   const t={in:0,out:0,inv:0};
@@ -137,29 +164,60 @@ function tr(cells,tag='td'){
 }
 function setDate(){
   if(sel>11)return;
-  const d=today.getFullYear()===2027&&today.getMonth()===sel?today.getDate():1;
+  const d=year===2027&&today.getMonth()===sel?today.getDate():1;
   $('date').value=`2027-${String(sel+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
+}
+function catTable(id,type,empty){
+  const c={};
+  data.filter(e=>e.type===type).forEach(e=>c[e.cat]=(c[e.cat]||0)+e.cents);
+  const rows=Object.entries(c).sort((a,b)=>b[1]-a[1]).map(([k,v])=>tr([k,eur(v)]));
+  $(id).replaceChildren(...(rows.length?rows:[tr([empty])]));
+}
+
+function renderAverage(){
+  const v=$('now').value, last=v==='auto'?autoMonth:+v, n=last+1;
+  const t=sum(data.filter(e=>+e.date.slice(5,7)<=n));
+  $('range').textContent=n===1?'Januar':`Januar bis ${M[last]} (${n} Monate)`;
+  $('avgIn').textContent=eur(t.in/n);
+  $('avgOut').textContent=eur(t.out/n);
+  $('avgInv').textContent=eur(-t.inv/n);
+}
+function renderWealth(){
+  const total=[0,0];
+  let complete=true, any=false;
+  ACCOUNTS.forEach(a=>{
+    const v=wealth[a]||[null,null], sign=a==='Schulden'?-1:1;
+    total[0]+=sign*(v[0]||0);
+    total[1]+=sign*(v[1]||0);
+    if(v[1]!==null)any=true;
+    else if(v[0]!==null)complete=false;
+  });
+  const diff=total[1]-total[0];
+  $('wStart').textContent=eur(total[0]);
+  $('wEnd').textContent=any?eur(total[1]):'noch offen';
+  $('wDiff').textContent=any&&complete?(diff>0?'+':'')+eur(diff):'noch offen';
+  $('wDiff').className=any&&complete?(diff<0?'minus':'plus'):'';
 }
 
 function render(){
   [...$('nav').children].forEach((b,i)=>{b.classList.toggle('on',i===sel);b.setAttribute('aria-pressed',i===sel);});
-  const year=sel===12, list=year?data:inMonth(sel), t=sum(list);
-  $('title').textContent=year?'Jahresübersicht 2027':M[sel]+' 2027';
+  const all=sel===12, list=all?data:inMonth(sel), t=sum(list);
+  $('title').textContent=all?'Jahresübersicht 2027':M[sel]+' 2027';
   $('saldo').textContent=eur(t.s);
   $('saldo').className='saldo '+(t.s<0?'minus':'plus');
   $('ein').textContent=eur(t.in);
   $('aus').textContent=eur(t.out);
   $('inv').textContent=eur(-t.inv);
-  $('month').hidden=year;
-  $('year').hidden=!year;
+  $('month').hidden=all;
+  $('year').hidden=!all;
 
-  if(year){
+  if(all){
     $('months').replaceChildren(tr(['Monat','Einnahmen','Ausgaben','Invest.','Saldo'],'th'),
       ...M.map((m,i)=>{const s=sum(inMonth(i));return tr([m.slice(0,3),eur(s.in),eur(s.out),eur(-s.inv),eur(s.s)]);}));
-    const c={};
-    data.filter(e=>e.type==='out').forEach(e=>c[e.cat]=(c[e.cat]||0)+e.cents);
-    const rows=Object.entries(c).sort((a,b)=>b[1]-a[1]).map(([k,v])=>tr([k,eur(v)]));
-    $('cats').replaceChildren(...(rows.length?rows:[tr(['Noch keine Ausgaben'])]));
+    catTable('catsIn','in','Noch keine Einnahmen');
+    catTable('cats','out','Noch keine Ausgaben');
+    renderAverage();
+    renderWealth();
     return;
   }
   $('list').replaceChildren(...[...list].sort((a,b)=>b.date.localeCompare(a.date)).map(e=>{
@@ -176,6 +234,45 @@ function render(){
   if(!list.length)$('list').append(el('li','Noch keine Buchungen. Trage oben die erste ein.'));
 }
 
+function parseAmount(s){
+  s=s.replace(/[\s€]/g,'');
+  if(s.includes(',')||/^\d{1,3}(\.\d{3})+$/.test(s))s=s.replace(/\./g,'').replace(',','.');
+  return /^\d+(\.\d{1,2})?$/.test(s)?Math.round(s*100):0;
+}
+// Vermögen: leer = null, Minus erlaubt (z. B. überzogenes Konto)
+function parseWealth(s){
+  s=s.replace(/[\s€]/g,'').replace('−','-');
+  if(!s)return null;
+  const neg=s.startsWith('-'), abs=neg?s.slice(1):s;
+  const c=parseAmount(abs);
+  if(!c&&!/^0+([.,]0{1,2})?$/.test(abs))return undefined;
+  return neg?-c:c;
+}
+const show=c=>c===null?'':(c/100).toLocaleString('de-DE',{minimumFractionDigits:2});
+
+function buildWealth(){
+  [...$('wealth').querySelectorAll('.cell')].forEach(n=>n.remove());
+  ACCOUNTS.forEach(a=>{
+    $('wealth').append(el('span',a,'cell'));
+    [0,1].forEach(i=>{
+      const inp=el('input',undefined,'cell');
+      inp.inputMode='decimal';inp.placeholder='0,00';
+      inp.setAttribute('aria-label',a+(i?' Ende 2027':' Start 2027'));
+      inp.value=show(wealth[a]?wealth[a][i]:null);
+      inp.onchange=()=>{
+        let c=parseWealth(inp.value);
+        if(c===undefined){alert('Bitte einen Betrag wie 1.250,00 eingeben.');inp.value=show(wealth[a]?wealth[a][i]:null);return;}
+        if(a==='Schulden'&&c!==null)c=Math.abs(c);
+        wealth[a]=wealth[a]||[null,null];
+        wealth[a][i]=c;
+        inp.value=show(c);
+        store();renderWealth();
+      };
+      $('wealth').append(inp);
+    });
+  });
+}
+
 [...M.map(m=>m.slice(0,3)),'Ganzes Jahr'].forEach((name,i)=>{
   const b=el('button',name,i===12?'year':'');
   b.onclick=()=>{sel=i;setDate();render();};
@@ -184,17 +281,19 @@ function render(){
 CATS.forEach(c=>$('cat').append(el('option',c)));
 $('cat').value=DEFAULT.out;
 $('type').onchange=()=>$('cat').value=DEFAULT[$('type').value];
-// Art passend zur gewählten Kategorie setzen
 $('cat').onchange=()=>{
   const i=CATS.indexOf($('cat').value);
   $('type').value=$('cat').value==='Investieren'?'inv':i<5?'in':'out';
 };
 
-function parseAmount(s){
-  s=s.replace(/[\s€]/g,'');
-  if(s.includes(',')||/^\d{1,3}(\.\d{3})+$/.test(s))s=s.replace(/\./g,'').replace(',','.');
-  return /^\d+(\.\d{1,2})?$/.test(s)?Math.round(s*100):0;
-}
+[['auto',`Automatisch (${M[autoMonth]})`],...M.map((m,i)=>[String(i),m])].forEach(([v,text])=>{
+  const o=el('option',text);o.value=v;$('now').append(o);
+});
+try{$('now').value=localStorage.getItem(NKEY)||'auto';}catch(e){$('now').value='auto';}
+$('now').onchange=()=>{
+  try{localStorage.setItem(NKEY,$('now').value);}catch(e){}
+  renderAverage();
+};
 
 $('form').onsubmit=ev=>{
   ev.preventDefault();
@@ -209,7 +308,7 @@ $('form').onsubmit=ev=>{
 
 $('save').onclick=async()=>{
   const fname=`haushaltsbuch2027-backup-${new Date().toISOString().slice(0,10)}.json`;
-  const file=new File([JSON.stringify({app:KEY,entries:data},null,2)],fname,{type:'application/json'});
+  const file=new File([JSON.stringify({app:KEY,entries:data,wealth},null,2)],fname,{type:'application/json'});
   if(matchMedia('(pointer:coarse)').matches&&navigator.canShare&&navigator.canShare({files:[file]})){
     try{await navigator.share({files:[file]});return;}
     catch(e){if(e.name==='AbortError')return;}
@@ -226,9 +325,12 @@ $('file').onchange=async()=>{
   if(!f)return;
   try{
     const d=JSON.parse(await f.text());
-    if(d.app!==KEY||!Array.isArray(d.entries)||!d.entries.every(valid))throw 0;
-    if(confirm(`Backup mit ${d.entries.length} Buchungen laden? Die ${data.length} vorhandenen werden ersetzt.`)){
-      data=d.entries;locked=false;$('status').textContent='Backup geladen.';store();render();
+    if(d.app!==KEY||!Array.isArray(d.entries)||!d.entries.every(valid)||(d.wealth!==undefined&&!validWealth(d.wealth)))throw 0;
+    if(confirm(`Backup mit ${d.entries.length} Buchungen laden? Die vorhandenen Daten werden ersetzt.`)){
+      data=d.entries;
+      if(d.wealth)wealth=d.wealth;
+      locked=false;$('status').textContent='Backup geladen.';
+      store();buildWealth();render();
     }
   }catch(e){alert('Diese Datei ist kein gültiges Haushaltsbuch-Backup.');}
   $('file').value='';
@@ -241,7 +343,7 @@ g.fillStyle='#1f4d45';g.fillRect(0,0,180,180);
 g.fillStyle='#fff';g.font='110px Georgia';g.textAlign='center';g.textBaseline='middle';g.fillText('€',90,94);
 $('touchIcon').href=cv.toDataURL('image/png');
 
-setDate();render();
+buildWealth();setDate();render();
 
 // Offline-Start (braucht sw.js im selben Ordner)
 if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js');
