@@ -20,7 +20,9 @@ main{max-width:640px;margin:auto;padding:16px}
 h1,h2{font-family:Georgia,serif;margin:0 0 12px}
 h1{font-size:1.6rem}h2{font-size:1.15rem;margin-top:24px}
 nav{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
-button,input,select{font:inherit;font-size:16px;min-height:48px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:8px 12px;width:100%;min-width:0}
+button,input,select{font:inherit;font-size:16px;min-height:48px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:8px 12px;width:100%;max-width:100%;min-width:0}
+input[type=date]{-webkit-appearance:none;appearance:none;display:block;height:48px}
+input[type=date]::-webkit-date-and-time-value{text-align:left;margin:0}
 button{cursor:pointer;font-weight:600;touch-action:manipulation}
 button.on,.primary{background:var(--main);color:var(--on);border-color:var(--main)}
 nav .year{grid-column:1/-1}
@@ -29,9 +31,9 @@ nav .year{grid-column:1/-1}
 .row{display:flex;justify-content:space-between;align-items:center;gap:10px}
 .plus{color:var(--plus)}.minus{color:var(--minus)}
 small{color:var(--mute);display:block}
-form{display:grid;gap:8px}
-label{display:grid;gap:2px;font-weight:600}
-.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+form{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+label{display:grid;grid-template-columns:minmax(0,1fr);gap:2px;font-weight:600;min-width:0}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 ul{list-style:none;margin:0;padding:0}
 li{padding:10px 0;border-bottom:1px solid var(--line)}
 li span:first-child{flex:1;min-width:0;overflow-wrap:anywhere}
@@ -54,13 +56,14 @@ td:first-child,th:first-child{text-align:left}
   <div class="saldo" id="saldo"></div>
   <div class="row">Einnahmen <b class="plus" id="ein"></b></div>
   <div class="row">Ausgaben <b class="minus" id="aus"></b></div>
+  <div class="row">Investitionen <b class="minus" id="inv"></b></div>
 </section>
 
 <section id="month">
   <h2>Neue Buchung</h2>
   <form id="form" class="box">
     <div class="two">
-      <label>Art<select id="type"><option value="out">Ausgabe</option><option value="in">Einnahme</option></select></label>
+      <label>Art<select id="type"><option value="out">Ausgabe</option><option value="in">Einnahme</option><option value="inv">Investition</option></select></label>
       <label>Datum<input id="date" type="date" min="2027-01-01" max="2027-12-31" required></label>
     </div>
     <label>Bezeichnung<input id="name" maxlength="80" required></label>
@@ -90,20 +93,20 @@ td:first-child,th:first-child{text-align:left}
 <small id="status" role="status"></small>
 </main>
 
-if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js');
 <script>
 const KEY='haushaltsbuch2027';
 const M=['Januar','Februar','März','April','Mai','Juni','Juli','August','September','Oktober','November','Dezember'];
-const CATS=['Gehalt','Miete','Lebensmittel','Freizeit','Mobilität','Versicherungen','Sonstiges'];
+const CATS=['Gehalt','Taschengeld','Zinseinnahmen','Dividenden','sonstige Einnahmen','Miete','sonstige Fixkosten','Tanken','Freizeit','Klamotten','Essen gehen','sonstige Ausgaben','Investieren','Urlaub'];
+const DEFAULT={in:'Gehalt',out:'sonstige Ausgaben',inv:'Investieren'};
 const $=id=>document.getElementById(id);
 const eur=c=>(c/100).toLocaleString('de-DE',{style:'currency',currency:'EUR'});
-const valid=e=>e&&typeof e.id==='string'&&/^2027-\d\d-\d\d$/.test(e.date)&&+e.date.slice(5,7)>=1&&+e.date.slice(5,7)<=12&&typeof e.name==='string'&&typeof e.cat==='string'&&['in','out'].includes(e.type)&&Number.isInteger(e.cents)&&e.cents>0;
+const valid=e=>e&&typeof e.id==='string'&&/^2027-\d\d-\d\d$/.test(e.date)&&+e.date.slice(5,7)>=1&&+e.date.slice(5,7)<=12&&typeof e.name==='string'&&typeof e.cat==='string'&&['in','out','inv'].includes(e.type)&&Number.isInteger(e.cents)&&e.cents>0;
 
 let data=[], locked=false;
 try{
   const raw=localStorage.getItem(KEY);
   if(raw){const d=JSON.parse(raw);if(!Array.isArray(d)||!d.every(valid))throw 0;data=d;}
-}catch(e){locked=true;$('status').textContent='Speicher nicht lesbar. Es wird nichts überschrieben. Bitte anderen Browser nutzen oder ein Backup laden.';}
+}catch(e){locked=true;$('status').textContent='Speicher nicht lesbar. Es wird nichts überschrieben. Bitte ein Backup laden.';}
 
 const today=new Date();
 let sel=today.getFullYear()===2027?today.getMonth():0;
@@ -114,9 +117,10 @@ function store(){
   catch(e){$('status').textContent='Achtung: Speichern fehlgeschlagen. Bitte Backup herunterladen!';}
 }
 function sum(list){
-  let i=0,o=0;
-  list.forEach(e=>e.type==='in'?i+=e.cents:o+=e.cents);
-  return {i,o,s:i-o};
+  const t={in:0,out:0,inv:0};
+  list.forEach(e=>t[e.type]+=e.cents);
+  t.s=t.in-t.out-t.inv;
+  return t;
 }
 const inMonth=m=>data.filter(e=>+e.date.slice(5,7)===m+1);
 
@@ -131,7 +135,6 @@ function tr(cells,tag='td'){
   cells.forEach(c=>r.append(el(tag,c)));
   return r;
 }
-
 function setDate(){
   if(sel>11)return;
   const d=today.getFullYear()===2027&&today.getMonth()===sel?today.getDate():1;
@@ -144,14 +147,15 @@ function render(){
   $('title').textContent=year?'Jahresübersicht 2027':M[sel]+' 2027';
   $('saldo').textContent=eur(t.s);
   $('saldo').className='saldo '+(t.s<0?'minus':'plus');
-  $('ein').textContent=eur(t.i);
-  $('aus').textContent=eur(t.o);
+  $('ein').textContent=eur(t.in);
+  $('aus').textContent=eur(t.out);
+  $('inv').textContent=eur(-t.inv);
   $('month').hidden=year;
   $('year').hidden=!year;
 
   if(year){
-    $('months').replaceChildren(tr(['Monat','Einnahmen','Ausgaben','Saldo'],'th'),
-      ...M.map((m,i)=>{const s=sum(inMonth(i));return tr([m.slice(0,3),eur(s.i),eur(s.o),eur(s.s)]);}));
+    $('months').replaceChildren(tr(['Monat','Einnahmen','Ausgaben','Invest.','Saldo'],'th'),
+      ...M.map((m,i)=>{const s=sum(inMonth(i));return tr([m.slice(0,3),eur(s.in),eur(s.out),eur(-s.inv),eur(s.s)]);}));
     const c={};
     data.filter(e=>e.type==='out').forEach(e=>c[e.cat]=(c[e.cat]||0)+e.cents);
     const rows=Object.entries(c).sort((a,b)=>b[1]-a[1]).map(([k,v])=>tr([k,eur(v)]));
@@ -178,8 +182,13 @@ function render(){
   $('nav').append(b);
 });
 CATS.forEach(c=>$('cat').append(el('option',c)));
-$('cat').value='Lebensmittel';
-$('type').onchange=()=>$('cat').value=$('type').value==='in'?'Gehalt':'Lebensmittel';
+$('cat').value=DEFAULT.out;
+$('type').onchange=()=>$('cat').value=DEFAULT[$('type').value];
+// Art passend zur gewählten Kategorie setzen
+$('cat').onchange=()=>{
+  const i=CATS.indexOf($('cat').value);
+  $('type').value=$('cat').value==='Investieren'?'inv':i<5?'in':'out';
+};
 
 function parseAmount(s){
   s=s.replace(/[\s€]/g,'');
@@ -200,8 +209,7 @@ $('form').onsubmit=ev=>{
 
 $('save').onclick=async()=>{
   const fname=`haushaltsbuch2027-backup-${new Date().toISOString().slice(0,10)}.json`;
-  const json=JSON.stringify({app:KEY,entries:data},null,2);
-  const file=new File([json],fname,{type:'application/json'});
+  const file=new File([JSON.stringify({app:KEY,entries:data},null,2)],fname,{type:'application/json'});
   if(matchMedia('(pointer:coarse)').matches&&navigator.canShare&&navigator.canShare({files:[file]})){
     try{await navigator.share({files:[file]});return;}
     catch(e){if(e.name==='AbortError')return;}
@@ -226,7 +234,7 @@ $('file').onchange=async()=>{
   $('file').value='';
 };
 
-// PNG-Icon für iOS, da dort SVG nicht als Home-Bildschirm-Icon funktioniert
+// PNG-Icon für iOS
 const cv=el('canvas');cv.width=cv.height=180;
 const g=cv.getContext('2d');
 g.fillStyle='#1f4d45';g.fillRect(0,0,180,180);
@@ -234,6 +242,9 @@ g.fillStyle='#fff';g.font='110px Georgia';g.textAlign='center';g.textBaseline='m
 $('touchIcon').href=cv.toDataURL('image/png');
 
 setDate();render();
+
+// Offline-Start (braucht sw.js im selben Ordner)
+if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js');
 </script>
 </body>
 </html>
