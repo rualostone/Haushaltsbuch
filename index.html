@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Haushalt 2027">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#1f4d45">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%231f4d45'/%3E%3Ctext x='50' y='70' font-size='58' text-anchor='middle' fill='%23fff' font-family='Georgia'%3E%E2%82%AC%3C/text%3E%3C/svg%3E">
+<link rel="apple-touch-icon" id="touchIcon">
+<title>Haushaltsbuch 2027</title>
+<style>
+:root{color-scheme:light;--bg:#eef3f0;--card:#fff;--ink:#14231f;--mute:#5b6d67;--line:#cfdcd6;--main:#1f4d45;--on:#fff;--plus:#13734a;--minus:#b3362c}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#101916;--card:#18241f;--ink:#e8f0ec;--mute:#9bafa7;--line:#2d3e37;--main:#8fcfbd;--on:#0f201b;--plus:#62d29b;--minus:#ff8f83}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,sans-serif;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+main{max-width:640px;margin:auto;padding:16px}
+h1,h2{font-family:Georgia,serif;margin:0 0 12px}
+h1{font-size:1.6rem}h2{font-size:1.15rem;margin-top:24px}
+nav{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+button,input,select{font:inherit;font-size:16px;min-height:48px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:8px 12px;width:100%;min-width:0}
+button{cursor:pointer;font-weight:600;touch-action:manipulation}
+button.on,.primary{background:var(--main);color:var(--on);border-color:var(--main)}
+nav .year{grid-column:1/-1}
+.box{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px}
+.saldo{font:2.4rem Georgia,serif;border-bottom:4px double var(--line);margin-bottom:10px;overflow-wrap:anywhere}
+.row{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.plus{color:var(--plus)}.minus{color:var(--minus)}
+small{color:var(--mute);display:block}
+form{display:grid;gap:8px}
+label{display:grid;gap:2px;font-weight:600}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+ul{list-style:none;margin:0;padding:0}
+li{padding:10px 0;border-bottom:1px solid var(--line)}
+li span:first-child{flex:1;min-width:0;overflow-wrap:anywhere}
+li button{width:48px;flex:none}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:.9rem;font-variant-numeric:tabular-nums}
+td,th{padding:8px 4px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+td:first-child,th:first-child{text-align:left}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<h1>Haushaltsbuch 2027</h1>
+<nav id="nav"></nav>
+
+<h2 id="title"></h2>
+<section class="box">
+  <small>Saldo (Restbetrag)</small>
+  <div class="saldo" id="saldo"></div>
+  <div class="row">Einnahmen <b class="plus" id="ein"></b></div>
+  <div class="row">Ausgaben <b class="minus" id="aus"></b></div>
+</section>
+
+<section id="month">
+  <h2>Neue Buchung</h2>
+  <form id="form" class="box">
+    <div class="two">
+      <label>Art<select id="type"><option value="out">Ausgabe</option><option value="in">Einnahme</option></select></label>
+      <label>Datum<input id="date" type="date" min="2027-01-01" max="2027-12-31" required></label>
+    </div>
+    <label>Bezeichnung<input id="name" maxlength="80" required></label>
+    <div class="two">
+      <label>Kategorie<select id="cat"></select></label>
+      <label>Betrag (€)<input id="amount" inputmode="decimal" placeholder="0,00" required></label>
+    </div>
+    <button class="primary">Buchung hinzufügen</button>
+  </form>
+  <h2>Buchungen</h2>
+  <ul id="list"></ul>
+</section>
+
+<section id="year" hidden>
+  <h2>Monate</h2>
+  <div class="box scroll"><table id="months"></table></div>
+  <h2>Ausgaben nach Kategorie</h2>
+  <div class="box"><table id="cats"></table></div>
+</section>
+
+<h2>Datensicherung</h2>
+<div class="two">
+  <button class="primary" id="save">Backup herunterladen</button>
+  <button class="primary" id="load">Backup laden</button>
+</div>
+<input type="file" id="file" accept=".json,application/json" hidden>
+<small id="status" role="status"></small>
+</main>
+
+if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js');
+<script>
+const KEY='haushaltsbuch2027';
+const M=['Januar','Februar','März','April','Mai','Juni','Juli','August','September','Oktober','November','Dezember'];
+const CATS=['Gehalt','Miete','Lebensmittel','Freizeit','Mobilität','Versicherungen','Sonstiges'];
+const $=id=>document.getElementById(id);
+const eur=c=>(c/100).toLocaleString('de-DE',{style:'currency',currency:'EUR'});
+const valid=e=>e&&typeof e.id==='string'&&/^2027-\d\d-\d\d$/.test(e.date)&&+e.date.slice(5,7)>=1&&+e.date.slice(5,7)<=12&&typeof e.name==='string'&&typeof e.cat==='string'&&['in','out'].includes(e.type)&&Number.isInteger(e.cents)&&e.cents>0;
+
+let data=[], locked=false;
+try{
+  const raw=localStorage.getItem(KEY);
+  if(raw){const d=JSON.parse(raw);if(!Array.isArray(d)||!d.every(valid))throw 0;data=d;}
+}catch(e){locked=true;$('status').textContent='Speicher nicht lesbar. Es wird nichts überschrieben. Bitte anderen Browser nutzen oder ein Backup laden.';}
+
+const today=new Date();
+let sel=today.getFullYear()===2027?today.getMonth():0;
+
+function store(){
+  if(locked)return;
+  try{localStorage.setItem(KEY,JSON.stringify(data));}
+  catch(e){$('status').textContent='Achtung: Speichern fehlgeschlagen. Bitte Backup herunterladen!';}
+}
+function sum(list){
+  let i=0,o=0;
+  list.forEach(e=>e.type==='in'?i+=e.cents:o+=e.cents);
+  return {i,o,s:i-o};
+}
+const inMonth=m=>data.filter(e=>+e.date.slice(5,7)===m+1);
+
+function el(tag,text,cls){
+  const n=document.createElement(tag);
+  if(text!==undefined)n.textContent=text;
+  if(cls)n.className=cls;
+  return n;
+}
+function tr(cells,tag='td'){
+  const r=el('tr');
+  cells.forEach(c=>r.append(el(tag,c)));
+  return r;
+}
+
+function setDate(){
+  if(sel>11)return;
+  const d=today.getFullYear()===2027&&today.getMonth()===sel?today.getDate():1;
+  $('date').value=`2027-${String(sel+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
+}
+
+function render(){
+  [...$('nav').children].forEach((b,i)=>{b.classList.toggle('on',i===sel);b.setAttribute('aria-pressed',i===sel);});
+  const year=sel===12, list=year?data:inMonth(sel), t=sum(list);
+  $('title').textContent=year?'Jahresübersicht 2027':M[sel]+' 2027';
+  $('saldo').textContent=eur(t.s);
+  $('saldo').className='saldo '+(t.s<0?'minus':'plus');
+  $('ein').textContent=eur(t.i);
+  $('aus').textContent=eur(t.o);
+  $('month').hidden=year;
+  $('year').hidden=!year;
+
+  if(year){
+    $('months').replaceChildren(tr(['Monat','Einnahmen','Ausgaben','Saldo'],'th'),
+      ...M.map((m,i)=>{const s=sum(inMonth(i));return tr([m.slice(0,3),eur(s.i),eur(s.o),eur(s.s)]);}));
+    const c={};
+    data.filter(e=>e.type==='out').forEach(e=>c[e.cat]=(c[e.cat]||0)+e.cents);
+    const rows=Object.entries(c).sort((a,b)=>b[1]-a[1]).map(([k,v])=>tr([k,eur(v)]));
+    $('cats').replaceChildren(...(rows.length?rows:[tr(['Noch keine Ausgaben'])]));
+    return;
+  }
+  $('list').replaceChildren(...[...list].sort((a,b)=>b.date.localeCompare(a.date)).map(e=>{
+    const li=el('li',undefined,'row'), info=el('span'), del=el('button','✕');
+    info.append(el('b',e.name),el('small',e.date.split('-').reverse().join('.')+', '+e.cat));
+    del.setAttribute('aria-label',e.name+' löschen');
+    del.onclick=()=>{
+      if(!confirm(`„${e.name}“ wirklich löschen?`))return;
+      data=data.filter(x=>x.id!==e.id);store();render();
+    };
+    li.append(info,el('b',(e.type==='in'?'+':'−')+eur(e.cents),e.type==='in'?'plus':'minus'),del);
+    return li;
+  }));
+  if(!list.length)$('list').append(el('li','Noch keine Buchungen. Trage oben die erste ein.'));
+}
+
+[...M.map(m=>m.slice(0,3)),'Ganzes Jahr'].forEach((name,i)=>{
+  const b=el('button',name,i===12?'year':'');
+  b.onclick=()=>{sel=i;setDate();render();};
+  $('nav').append(b);
+});
+CATS.forEach(c=>$('cat').append(el('option',c)));
+$('cat').value='Lebensmittel';
+$('type').onchange=()=>$('cat').value=$('type').value==='in'?'Gehalt':'Lebensmittel';
+
+function parseAmount(s){
+  s=s.replace(/[\s€]/g,'');
+  if(s.includes(',')||/^\d{1,3}(\.\d{3})+$/.test(s))s=s.replace(/\./g,'').replace(',','.');
+  return /^\d+(\.\d{1,2})?$/.test(s)?Math.round(s*100):0;
+}
+
+$('form').onsubmit=ev=>{
+  ev.preventDefault();
+  const cents=parseAmount($('amount').value), name=$('name').value.trim();
+  if(!cents||!name){alert('Bitte Bezeichnung und Betrag (z. B. 12,50) eingeben.');return;}
+  data.push({id:Date.now().toString(36)+Math.random().toString(36).slice(2),date:$('date').value,name,cat:$('cat').value,type:$('type').value,cents});
+  store();
+  sel=+$('date').value.slice(5,7)-1;
+  $('name').value=$('amount').value='';
+  render();
+};
+
+$('save').onclick=async()=>{
+  const fname=`haushaltsbuch2027-backup-${new Date().toISOString().slice(0,10)}.json`;
+  const json=JSON.stringify({app:KEY,entries:data},null,2);
+  const file=new File([json],fname,{type:'application/json'});
+  if(matchMedia('(pointer:coarse)').matches&&navigator.canShare&&navigator.canShare({files:[file]})){
+    try{await navigator.share({files:[file]});return;}
+    catch(e){if(e.name==='AbortError')return;}
+  }
+  const a=el('a');
+  a.href=URL.createObjectURL(file);a.download=fname;
+  document.body.append(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+};
+
+$('load').onclick=()=>$('file').click();
+$('file').onchange=async()=>{
+  const f=$('file').files[0];
+  if(!f)return;
+  try{
+    const d=JSON.parse(await f.text());
+    if(d.app!==KEY||!Array.isArray(d.entries)||!d.entries.every(valid))throw 0;
+    if(confirm(`Backup mit ${d.entries.length} Buchungen laden? Die ${data.length} vorhandenen werden ersetzt.`)){
+      data=d.entries;locked=false;$('status').textContent='Backup geladen.';store();render();
+    }
+  }catch(e){alert('Diese Datei ist kein gültiges Haushaltsbuch-Backup.');}
+  $('file').value='';
+};
+
+// PNG-Icon für iOS, da dort SVG nicht als Home-Bildschirm-Icon funktioniert
+const cv=el('canvas');cv.width=cv.height=180;
+const g=cv.getContext('2d');
+g.fillStyle='#1f4d45';g.fillRect(0,0,180,180);
+g.fillStyle='#fff';g.font='110px Georgia';g.textAlign='center';g.textBaseline='middle';g.fillText('€',90,94);
+$('touchIcon').href=cv.toDataURL('image/png');
+
+setDate();render();
+</script>
+</body>
+</html>
